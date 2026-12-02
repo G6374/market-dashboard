@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX = os.path.join(HERE, "index.html")
+STATUS_FILE = os.path.join(HERE, "news_status.json")  # 极小状态文件，供本机看门狗快速判断最新资讯日期
 
 # ---- LLM 供应商：主用 DeepSeek（需有余额），失败回退 SiliconFlow 免费模型（按能力从强到弱）----
 PRIMARY = (
@@ -948,6 +949,16 @@ def quality_gate(data, html):
     return data
 
 # ---------- 主流程 ----------
+def write_status(date_str):
+    """写极小状态文件，记录线上最新资讯日期，供本机看门狗快速检查。"""
+    try:
+        with open(STATUS_FILE, "w", encoding="utf-8") as f:
+            json.dump({"updatedAt": date_str}, f, ensure_ascii=False)
+        print(f"== 已写状态文件 {os.path.basename(STATUS_FILE)}: {date_str} ==")
+    except Exception as e:
+        print(f"  [状态文件] 写入失败（不影响看板）: {e}")
+
+
 def main():
     html = open(INDEX, encoding="utf-8").read()
     m = re.search(r'(<!--MARKET-DATA-START-->\s*<script type="application/json" id="market-data">)(.*?)(</script>\s*<!--MARKET-DATA-END-->)', html, re.S)
@@ -963,6 +974,7 @@ def main():
             and all(BIZ_STR in s.get("dates", {}) for s in news_secs)
             and data.get("meta", {}).get("updatedAt") == BIZ_STR):
         print(f"== {BIZ_STR} 数据已完整存在，跳过抓取（双时段幂等）==")
+        write_status(BIZ_STR)
         return
 
     print(f"== 目标更新日期（北京时间 24:00 运行）：{BIZ_STR} ==")
@@ -1036,6 +1048,7 @@ def main():
     new_html = html[:m.start(2)] + new_block + html[m.end(2):]
     open(INDEX, "w", encoding="utf-8").write(new_html)
     print("== 已写回 index.html ==")
+    write_status(BIZ_STR)
 
 if __name__ == "__main__":
     main()
